@@ -88,7 +88,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.output:
         args.output.write_text(rendered, encoding="utf-8")
     else:
-        print(rendered, end="")
+        print("Conclusion:", report["conclusion"])
+        print("Totals:", report["totals"])
+
+        for level in report["levels"]:
+            print(f'Level {level["level"]}: {level["evaluated"]} evaluated, '
+                  f'{level["rejected"]} rejected, '
+                  f'{level["confirmed"]} confirmed')
     return 0
 
 
