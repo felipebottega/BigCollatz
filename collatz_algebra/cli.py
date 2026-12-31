@@ -87,14 +87,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     rendered = json.dumps(report, indent=2, sort_keys=True) + "\n"
     if args.output:
         args.output.write_text(rendered, encoding="utf-8")
-    else:
-        print("Conclusion:", report["conclusion"])
-        print("Totals:", report["totals"])
+        
+    print("Conclusion:", report["conclusion"])
+    print("Totals:", report["totals"])
 
-        for level in report["levels"]:
-            print(f'Level {level["level"]}: {level["evaluated"]} evaluated, '
-                  f'{level["rejected"]} rejected, '
-                  f'{level["confirmed"]} confirmed')
+    for level in report["levels"]:
+        print(f'Level {level["level"]}: {level["evaluated"]} evaluated, '
+              f'{level["rejected"]} rejected, '
+              f'{level["confirmed"]} confirmed')
     return 0
 
 
