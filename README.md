@@ -21,9 +21,10 @@ increases belong to the same uphill stretch.
 3. **Check each pattern.** The program uses small remainders and bounds on
    the values at the valleys to rule out patterns that cannot close. When
    those checks cannot decide, it tests the full equation in pieces using remainders.
-4. **Refine the search.** The program scores each pattern and tries
-   variations of the best ones at the next level. It also saves some of
-   each level for fresh patterns.
+4. **Refine the search.** The program varies the number of odd steps,
+   divisions and the order of blocks. Up to four parents with different
+   ratios of divisions to odd steps guide the next level. The search
+   reserves slots for fresh patterns and renews part of the parent set.
 
 The score tells us how closely a pattern matches one requirement for
 closing a cycle. A pattern can score well and still fail to close. See the
@@ -59,9 +60,17 @@ The default sampler packs sequences into repeated blocks.
 With `--independent-runs`, it samples the steps individually so the divisions
 can vary even within one downhill stretch. That can take much more memory.
 
-Each level counts every repeated pattern as a `duplicate_attempts` entry,
+Each level counts repeated proposals in `duplicate_attempts`,
 even when a retry succeeds. `exhausted_slots` counts positions where none
 of four attempts produced a new pattern.
+
+In the terminal, `improved` counts children with a smaller positive margin
+than their parent. `exact checks` counts calls to the final verifier.
+The JSON levels include `improved_children`, `exact_verifications`,
+`modular_rejections`, `bound_rejections`, `elite_ids`, `elite_changes`
+and `global_best_candidate_id`. Each candidate has a `root_id` for its
+original ancestor. Parent ranking considers failed congruences before
+margin, so the best margin can belong to a candidate outside the elite.
 
 Look at `totals` and `levels` in the JSON report. A completed search gives
 each candidate a score and an exact decision. One nonzero remainder
