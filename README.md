@@ -83,3 +83,14 @@ current candidate undecided.
 Run the tests with `python -m unittest discover -v`. Install the optional
 GMP/MPFR dependency with `python -m pip install '.[large]'` to include the
 independent giant-word audit.
+
+## Summarize a saved search
+
+Run `python summarize_search.py` from the project directory to read
+`search.json` and write `search.summary.json` alongside it. To summarize
+another report, run `python summarize_search.py path/to/report.json`.
+
+The summary keeps the settings, totals, best margin and level statistics.
+It counts distinct ratios of divisions to odd steps and lists the ten most
+frequent ratios that reached exact verification. Keep the original report
+for individual candidates and certificates.
