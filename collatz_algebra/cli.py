@@ -98,7 +98,9 @@ def main(argv: Sequence[str] | None = None) -> int:
               f'{level["rejected"]} rejected, '
               f'{level["confirmed"]} confirmed, '
               f'{duplicates} duplicate attempt{"" if duplicates == 1 else "s"}, '
-              f'{slots} exhausted slot{"" if slots == 1 else "s"}')
+              f'{slots} exhausted slot{"" if slots == 1 else "s"}, '
+              f'{level["improved_children"]} improved, '
+              f'{level["exact_verifications"]} exact checks')
     return 0
 
 

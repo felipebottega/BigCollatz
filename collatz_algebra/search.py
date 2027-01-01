@@ -117,6 +117,35 @@ class RankedPattern:
     identifier: int
     pattern: AnchoredPattern
     slope: Fraction
+    failed: int
+    capacity: Fraction
+    root: int
+
+
+def _priority(entry: RankedPattern) -> tuple[int, Fraction, Fraction]:
+    """Rank parents only. No part of this ordering proves or rules out closure."""
+    return entry.failed, entry.slope, -entry.capacity
+
+
+def _select_elite(
+    pool: list[RankedPattern], previous_ids: set[int],
+) -> list[RankedPattern]:
+    """Keep two leaders and prefer new representatives for the remaining seats."""
+    ordered = sorted(pool, key=_priority)
+    winners: dict[Fraction, RankedPattern] = {}
+    for entry in ordered:
+        winners.setdefault(entry.slope, entry)
+        if len(winners) == 2:
+            break
+    # Even multiples of the same (k, S) compete for a single seat.
+    for current_only in (True, False):
+        for entry in ordered:
+            if current_only and entry.identifier in previous_ids:
+                continue
+            winners.setdefault(entry.slope, entry)
+            if len(winners) == 4:
+                return list(winners.values())
+    return list(winners.values())
 
 
 def _split(rng: Random, total: int, parts: int) -> list[int]:
@@ -290,6 +319,31 @@ def _rescale_lengths(lengths: list[int], weights: list[int], total: int) -> list
     return scaled
 
 
+def _smaller_index(rng: Random, b: int) -> int:
+    """Choose a nonempty binary band uniformly, then an index within it."""
+    bits = rng.randrange((b - 1).bit_length())
+    return rng.randint(1 << bits, min(b - 1, (2 << bits) - 1))
+
+
+def _mutate_counts(rng: Random, window: CountWindow, k: int, divisions: int) -> tuple[int, int]:
+    """Move toward the upper Farey neighbor without rounding S/k."""
+    left, right = window.lower, window.upper
+    # The Farey determinant is one. In (k,S) = b*right - t*left
+    # coordinates this cross product recovers b exactly.
+    b = divisions * left.denominator - k * left.numerator
+    if b <= 1:
+        return window.sample(rng)
+    b = _smaller_index(rng, b)
+    # For fixed b, the smallest feasible t maximizes k and minimizes S/k.
+    excess = b * right.denominator - window.ceiling
+    t = max(0, (excess + left.denominator - 1) // left.denominator)
+    new_k = b * right.denominator - t * left.denominator
+    new_s = b * right.numerator - t * left.numerator
+    if new_k < MINIMUM_ODD_STEPS or new_s * k >= divisions * new_k:
+        return window.sample(rng)
+    return new_k, new_s
+
+
 def _vary_pattern(rng: Random, pattern: AnchoredPattern, window: CountWindow) -> AnchoredPattern:
     """Vary the unanchored runs while preserving both sides of the anchor."""
     if pattern.valley is None and not pattern.packed:
@@ -308,7 +362,8 @@ def _vary_pattern(rng: Random, pattern: AnchoredPattern, window: CountWindow) ->
         run_count = min(high, max(low, pattern.run_count + rng.choice((-1, 0, 1))))
         return _independent_pattern(rng, k, divisions, run_count)
     if pattern.packed:
-        if len(pattern.packed) > 1 and rng.randrange(3) == 0:
+        mutate = rng.randrange(3) != 0
+        if not mutate and len(pattern.packed) > 1 and rng.randrange(2) == 0:
             groups = list(pattern.packed)
             a, b = rng.sample(range(len(groups)), 2)
             groups[a], groups[b] = groups[b], groups[a]
@@ -316,6 +371,13 @@ def _vary_pattern(rng: Random, pattern: AnchoredPattern, window: CountWindow) ->
         k, divisions = counts(_pattern_word(pattern.runs, pattern.packed, pattern.prefix_runs))
         prefix = pattern.runs[:pattern.prefix_runs]
         incoming = pattern.runs[-1] if pattern.valley is not None else None
+        if mutate:
+            new_k, new_s = _mutate_counts(rng, window, k, divisions)
+            low, high = _run_range(new_k, new_s, prefix, incoming)
+            if low <= high:
+                target = pattern.run_count * new_k // k
+                run_count = min(high, max(low, target))
+                return _many_runs(rng, new_k, new_s, run_count, pattern.valley, prefix, incoming)
         low, high = _run_range(k, divisions, prefix, incoming)
         run_count = rng.randint(
             max(low, pattern.run_count - max(1, pattern.run_count // 8)),
@@ -442,6 +504,28 @@ def _valley_gap_bound(pattern: Pattern) -> Fraction:
     return Fraction(8 * reciprocals, 3 * units)
 
 
+def _verification_rotation(pattern: Pattern, packed: tuple[RunGroup, ...], prefix_runs: int,
+                           k: int, divisions: int) -> tuple[Word, int]:
+    """Rotate at a low prefix so the fixed point stays small during isolation."""
+    blocks = [_word((run,)) for run in pattern[:prefix_runs]]
+    blocks.extend(Repeat(_word(group.runs), group.copies) for group in packed)
+    blocks.extend(_word((run,)) for run in pattern[prefix_runs:])
+    # Minimize j*S - S_j*k at block boundaries. The drift across
+    # successive copies is linear, so we only need the group endpoints.
+    position = minimum = offset = cut = height = 0
+    for index, block in enumerate(blocks):
+        if height < minimum:
+            minimum, offset, cut = height, position, index
+        steps, powers = counts(block)
+        position += steps
+        height += steps * divisions - powers * k
+    # Preserve the start for modest excursions (300 bits is about 90
+    # decimal digits). This heuristic changes only the cyclic origin.
+    if -minimum <= 300 * k:
+        return _pattern_word(pattern, packed, prefix_runs), 0
+    return Concat(tuple(blocks[cut:] + blocks[:cut])), offset
+
+
 def _evaluate_pattern(
     pattern: Pattern, prime_limit: int, packed: tuple[RunGroup, ...] = (), prefix_runs: int = 0,
     *, modulus_bits: int = DEFAULT_MODULUS_BITS, checkpoint_dir: Path | None = None,
@@ -469,7 +553,11 @@ def _evaluate_pattern(
             report["rejected"] = True
             report["conclusion"] = "impossible_for_the_requested_model"
             return "rejected", report
+    offset = 0
+    if packed:
+        word, offset = _verification_rotation(pattern, packed, prefix_runs, k, divisions)
     exact = verify_exact(word, modulus_bits=modulus_bits, checkpoint_dir=checkpoint_dir)
+    exact["rotation_odd_steps"] = str(offset)
     report["exact_verification"] = exact
     report["rejected"] = not exact["is_cycle"]
     report["conclusion"] = exact["conclusion"]
@@ -518,6 +606,7 @@ def search_cycles(
     levels = []
     seen = set()
     elite: list[RankedPattern] = []
+    champion: RankedPattern | None = None
     total: Counter[str] = Counter()
     statuses = ("rejected", "confirmed")
 
@@ -525,9 +614,11 @@ def search_cycles(
     window = count_window(max_odd_steps, max_uphill_runs) if max_odd_steps >= MINIMUM_ODD_STEPS else None
     if window is not None and not window.excluded:
         for level in range(1, depth + 1):
-            parents = elite[:]
+            parents = elite
+            pool = parents.copy()
             level_counts: Counter[str] = Counter()
             duplicate_attempts = 0
+            improved = modular = exact_checks = 0
             family_counts: dict[tuple[int, int], Counter[str]] = {}
             family_best: dict[tuple[int, int], RankedPattern] = {}
             best: RankedPattern | None = None
@@ -566,11 +657,18 @@ def search_cycles(
                 ))
                 family_counts.setdefault(family, Counter())[status] += 1
                 level_counts[status] += 1
+                failed = sum(not check["passed"] for check in analysis["modular_checks"])
+                modular += bool(failed)
+                exact_checks += "exact_verification" in analysis
+                capacity = _packed_gap_bound(pattern, sampled.packed) if sampled.packed else Fraction(0)
+                root = parent.root if parent else identifier
                 if Decimal(score) > 0:
-                    ranked = RankedPattern(identifier, sampled, slope)
-                    elite.append(ranked)
-                    elite.sort(key=lambda entry: entry.slope)
-                    del elite[4:]
+                    if parent and slope < parent.slope:
+                        improved += 1
+                    ranked = RankedPattern(identifier, sampled, slope, failed, capacity, root)
+                    pool.append(ranked)
+                    if champion is None or slope < champion.slope:
+                        champion = ranked
                     if best is None or slope < best.slope:
                         best = ranked
                     if family not in family_best or slope < family_best[family].slope:
@@ -579,6 +677,7 @@ def search_cycles(
                     "id": identifier,
                     "level": level,
                     "parent_id": parent.identifier if parent else None,
+                    "root_id": root,
                     "family": {"uphill_runs": family[0], "max_downhill_divisions": family[1]},
                     "anchor": {"odd_member": str(sampled.valley), "prefix_runs": sampled.prefix_runs} if sampled.valley is not None else None,
                     "runs": [_report_run(run) for run in pattern],
@@ -587,12 +686,23 @@ def search_cycles(
                         for group in sampled.packed
                     ],
                     "closure_margin_per_step": score,
+                    "failed_congruences": failed,
+                    "packed_gap_upper_bound": str(capacity) if sampled.packed else None,
                     "status": status,
                     "analysis": analysis,
                 })
+            previous_ids = {entry.identifier for entry in parents}
+            elite = _select_elite(pool, previous_ids)
             total.update(level_counts)
             levels.append({
                 "level": level,
+                "elite_ids": [entry.identifier for entry in elite],
+                "elite_changes": sum(entry.identifier not in previous_ids for entry in elite),
+                "improved_children": improved,
+                "global_best_candidate_id": champion.identifier if champion else None,
+                "modular_rejections": modular,
+                "exact_verifications": exact_checks,
+                "bound_rejections": level_counts.total() - modular - exact_checks,
                 "evaluated": level_counts.total(),
                 "duplicate_attempts": duplicate_attempts,
                 "exhausted_slots": cases_per_level - level_counts.total(),
@@ -639,7 +749,7 @@ def search_cycles(
             "farey_lower": str(window.lower),
             "farey_upper": str(window.upper),
         } if window is not None else {"minimum_odd_steps": str(MINIMUM_ODD_STEPS)},
-        "best_candidate_id": elite[0].identifier if elite else None,
+        "best_candidate_id": champion.identifier if champion else None,
         "totals": {status: total[status] for status in statuses},
         "levels": levels,
         "candidates": candidates,

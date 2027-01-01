@@ -334,25 +334,70 @@ $$
 The program compares an exact rational lower bound on $G$ to an
 upwards-rounded bound on the right. If neither this inequality, the
 global run bound, nor the modular checks rejects the pattern, the program
-checks the full affine closure equation by the exact modular proof.
+checks full affine closure with directed intervals and, if needed, a modular proof.
 
 ### Score and refinement
 
-Among candidates with a positive margin, the program prioritizes smaller
-values of
+The report tracks the smallest positive margin
 
 $$
 \delta=\frac{S\ln 2-k\ln 3}{k}.
 $$
 
-The score measures how close the ratio $S/k$ is to the lower edge of the
-necessary interval. It ties for patterns with the same ratio, regardless of
-the order of their steps. After the first level, some slots sample fresh
-patterns and the rest vary one of the four highest-ranked
-patterns found so far. Variations can redistribute uphill steps, exchange
-downhill blocks, or resize the pattern using nearby counts $(k,S)$.
-Rearranging the steps can change the modular results even when the score
-stays the same.
+Comparing $S/k$ as fractions orders these margins without cancellation.
+The smallest possible ratio at this ceiling is $R$. Reaching it says nothing
+about integrality. Other ratios can still be relevant.
+
+### Mutating counts and choosing parents
+
+After the first level, every third slot (including the first) samples a
+fresh pattern. Other slots choose a parent uniformly from the preceding
+elite if available. For compressed parents, two thirds of variation attempts
+propose new counts. Recover $b=S q_L-k p_L$ using the determinant identity.
+Choose a nonempty band $[2^i,2^{i+1}-1]$ below $b$ uniformly, then draw
+$b'$ uniformly from that band restricted to $[1,b-1]$. Set
+
+$$
+t'=\max(0,\lceil (b' q_R-M)/q_L\rceil).
+$$
+
+For fixed $b'$ this is the smallest allowed $t'$ and gives the largest
+$k'$. It minimizes the ratio because $S'/k'=p_L/q_L+b'/(k'q_L)$.
+If there is no smaller index, the length is below the minimum, or the
+ratio fails to improve, draw from the original count window. The sampler
+checks the feasible run range with both sides of the anchor fixed. It
+scales the parent's run count in proportion to length and clamps it to
+that range. If the range is empty it varies the structure at the original
+counts. Other variations can permute groups or rebuild runs at fixed counts.
+
+The parent ranking prefers fewer failed modular checks, then smaller
+positive $S/k$ margins, then a larger packed gap upper bound. Equal keys
+keep insertion order. Checks depend on the prime limit and there may be
+no applicable primes. This ranking can select rejected patterns as parents.
+Only certificates and exact arithmetic determine the outcome. The
+[policy comparisons](benchmarks/README.md) describe the selection tests.
+
+Pool the previous elite with the current level and take at most one
+representative per reduced ratio. Keep the two highest-ranked distinct
+ratios, then prefer current candidates for the other two seats. Fill
+vacancies from the pool if possible. The best margin in the report is
+tracked separately, so it survives a change of parents.
+
+### Exact verification of compressed candidates
+
+A long contracting prefix can put the original fixed point at an enormous
+scale. For a prefix of $j$ steps and $S_j$ divisions the centered change
+in bits is $(jS-kS_j)/k$. Before exact verification the search inspects
+this quantity at run and packed group boundaries. For a drop exceeding
+300 bits it rotates to the lowest such boundary. The threshold only
+chooses a starting point. It never discards a pattern. Drift at copy
+boundaries is linear, so this scan uses no expanded repetitions.
+
+A cyclic shift of a closed integer orbit gives a closed orbit for the
+shifted word, and the inverse shift gives the converse. The modular sieve
+and the stored pattern use the original order. Within `exact_verification`,
+`rotation_odd_steps` records the left shift and any starting value or
+interval refers to that shifted word.
 
 The report records the counts by outcome and family, the best-scoring
 candidate at each level, and the parent of each variation. Each entry in

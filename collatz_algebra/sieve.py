@@ -44,7 +44,8 @@ def _log_gap(odd_steps: int, total_divisions: int) -> str:
     # This value is explicitly diagnostic, not used as a proof. Decimal.ln is
     # correctly rounded for its context but is not an interval computation.
     with localcontext() as context:
-        context.prec = 60
+        # Near a Farey neighbor two O(k) terms can differ by O(1/k).
+        context.prec = max(60, 2 * len(str(odd_steps)) + 30)
         gap = Decimal(total_divisions) * Decimal(2).ln()
         gap -= Decimal(odd_steps) * Decimal(3).ln()
     return str(gap)

@@ -1,12 +1,13 @@
 import json
 import tempfile
 import unittest
+from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
 from random import Random
 from unittest.mock import patch
 
-from collatz_algebra.bounds import _farey_neighbors, count_window, run_gap_bound
+from collatz_algebra.bounds import _farey_neighbors, count_window, lower_log_gap, run_gap_bound
 from collatz_algebra.cli import main
 from collatz_algebra.definitive import verify_exact
 from collatz_algebra.exact_affine import evaluate_exact_affine
@@ -14,6 +15,7 @@ from collatz_algebra.grammar import Concat, Repeat, Step, counts, parse_word
 from collatz_algebra.modular import evaluate_mod
 from collatz_algebra.sieve import analyze, targeted_moduli
 from collatz_algebra.search import (
+    RankedPattern, RunGroup, _mutate_counts, _pattern_word, _select_elite, _verification_rotation,
     AnchoredPattern, Run, _evaluate_pattern, _independent_pattern, _vary_pattern, _word,
     boundary_convergents, search_cycles, two_run_word,
 )
@@ -132,6 +134,78 @@ class SieveTests(unittest.TestCase):
 
 
 class MonteCarloSearchTests(unittest.TestCase):
+    def test_farey_moves_respect_both_edges_and_bounds(self):
+        rng = Random(393)
+        for ceiling in (200_000_000_000, 5 * 10**18, 9 * 10**42):
+            window = count_window(ceiling, ceiling // 2)
+            k, s = window.upper.denominator, window.upper.numerator
+            for _ in range(80):
+                k, s = _mutate_counts(rng, window, k, s)
+                self.assertLessEqual(k, ceiling)
+                self.assertGreaterEqual(k, 72_057_431_991)
+                self.assertGreaterEqual(Fraction(s, k), window.upper)
+                self.assertLess(lower_log_gap(k, s), window.gap_limit)
+
+    def test_parent_priority_and_distinct_reduced_ratios(self):
+        pattern = AnchoredPattern((Run(1, 2, 1),), 0, None)
+        # Same ratio, different modular outcomes and packed gap bounds.
+        pool = [
+            RankedPattern(i, pattern, Fraction(s, k), failed, Fraction(bound), i)
+            for i, (s, k, failed, bound) in enumerate([
+                (8, 5, 1, 3), (16, 10, 0, 1), (8, 5, 0, 2),
+                (19, 12, 2, 5), (9, 5, 0, 3), (17, 10, 0, 1), (2, 1, 0, 1),
+            ])
+        ]
+        self.assertEqual([entry.identifier for entry in _select_elite(pool, set())], [2, 5, 4, 6])
+        self.assertEqual(_select_elite(pool[:3], set()), [pool[2]])
+        self.assertEqual(_select_elite([], set()), [])
+        # The third incumbent yields to a fresh ratio even with a worse priority.
+        renewed = _select_elite(pool, {2, 5, 4, 6})
+        self.assertEqual([entry.identifier for entry in renewed], [2, 5, 3, 4])
+
+    def test_verification_rotation_is_a_cyclic_shift_including_the_anchor(self):
+        runs = (Run(1, 2, 1), Run(1200, 2, 1), Run(1, 3, 1))
+        packed = (RunGroup((Run(1, 3, 1),), 1200),)
+        original = _pattern_word(runs, packed, 1)
+        rotated, offset = _verification_rotation(runs, packed, 1, *counts(original))
+        self.assertGreater(offset, 0)
+        steps = expand(original)
+        self.assertEqual(expand(rotated), steps[offset:] + steps[:offset])
+        self.assertEqual(verify_exact(original)["is_cycle"], verify_exact(rotated)["is_cycle"])
+
+    def test_giant_refinement_progress_and_exact_checks(self):
+        report = search_cycles(9 * 10**42, cases_per_level=8, depth=4, seed=3, prime_limit=101)
+        entries = {x["id"]: x for x in report["candidates"]}
+        ratios = {}
+        improved = exact = 0
+        for i, item in entries.items():
+            analysis = item["analysis"]
+            k = int(analysis["counts"]["odd_steps"])
+            s = int(analysis["counts"]["total_divisions"])
+            ratios[i] = Fraction(s, k)
+            self.assertLessEqual(k, 9 * 10**42)
+            self.assertGreater(Decimal(analysis["diagnostics"]["log_gap_s_ln2_minus_k_ln3"]), 0)
+            parent = item["parent_id"]
+            if parent:
+                improved += ratios[i] < ratios[parent]
+                self.assertEqual(item["root_id"], entries[parent]["root_id"])
+                self.assertIn(parent, report["levels"][item["level"] - 2]["elite_ids"])
+            if "exact_verification" in analysis:
+                exact += 1
+                self.assertTrue(analysis["exact_verification"]["definitive"])
+                self.assertEqual(analysis["rejection_certificates"], [])
+        self.assertGreater(improved, 0)
+        self.assertGreater(exact, 0)
+        self.assertEqual(report["best_candidate_id"], min(ratios, key=ratios.get))
+        levels = report["levels"]
+        self.assertEqual(sum(l["improved_children"] for l in levels), improved)
+        self.assertEqual(sum(l["exact_verifications"] for l in levels), exact)
+        for level in levels:
+            ids = level["elite_ids"]
+            self.assertEqual(len(ids), len({ratios[i] for i in ids}))
+            self.assertEqual(level["evaluated"], level["modular_rejections"]
+                             + level["bound_rejections"] + level["exact_verifications"])
+
     def test_duplicate_attempts_include_successful_retries(self):
         first = AnchoredPattern((Run(1, 2, 1),), 0, None)
         second = AnchoredPattern((Run(1, 3, 1),), 0, None)
