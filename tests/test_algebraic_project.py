@@ -132,6 +132,17 @@ class SieveTests(unittest.TestCase):
 
 
 class MonteCarloSearchTests(unittest.TestCase):
+    def test_duplicate_attempts_include_successful_retries(self):
+        first = AnchoredPattern((Run(1, 2, 1),), 0, None)
+        second = AnchoredPattern((Run(1, 3, 1),), 0, None)
+        samples = [first, first, second, first, None, first, first]
+        with patch("collatz_algebra.search._sample_pattern", side_effect=samples):
+            report = search_cycles(200_000_000_000, cases_per_level=3, depth=1)
+        level = report["levels"][0]
+        self.assertEqual(level["evaluated"], 2)
+        self.assertEqual(level["duplicate_attempts"], 4)
+        self.assertEqual(level["exhausted_slots"], 1)
+
     def test_cli_evaluates_and_refines_multiple_families(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "report.json"

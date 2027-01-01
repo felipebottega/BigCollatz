@@ -47,7 +47,7 @@ python -m collatz_algebra.cli --search-cycles 200000000000 \
 ```
 
 - `--search-cycles` sets the maximum number of odd steps per pattern.
-- `--cases-per-level` sets how many distinct patterns to check at each level.
+- `--cases-per-level` sets the maximum number of distinct patterns per level.
 - `--depth` sets the number of levels.
 - `--seed` lets you reproduce a search or try a different sample.
 - `--checkpoint-dir` saves progress on modular proofs. Rerun the same
@@ -58,6 +58,10 @@ ups and an equal number of downs. The sampler can work at that scale.
 The default sampler packs sequences into repeated blocks.
 With `--independent-runs`, it samples the steps individually so the divisions
 can vary even within one downhill stretch. That can take much more memory.
+
+Each level counts every repeated pattern as a `duplicate_attempts` entry,
+even when a retry succeeds. `exhausted_slots` counts positions where none
+of four attempts produced a new pattern.
 
 Look at `totals` and `levels` in the JSON report. A completed search gives
 each candidate a score and an exact decision. One nonzero remainder

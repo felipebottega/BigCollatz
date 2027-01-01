@@ -92,9 +92,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     print("Totals:", report["totals"])
 
     for level in report["levels"]:
+        duplicates = level["duplicate_attempts"]
+        slots = level["exhausted_slots"]
         print(f'Level {level["level"]}: {level["evaluated"]} evaluated, '
               f'{level["rejected"]} rejected, '
-              f'{level["confirmed"]} confirmed')
+              f'{level["confirmed"]} confirmed, '
+              f'{duplicates} duplicate attempt{"" if duplicates == 1 else "s"}, '
+              f'{slots} exhausted slot{"" if slots == 1 else "s"}')
     return 0
 
 
