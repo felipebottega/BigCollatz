@@ -527,6 +527,7 @@ def search_cycles(
         for level in range(1, depth + 1):
             parents = elite[:]
             level_counts: Counter[str] = Counter()
+            duplicate_attempts = 0
             family_counts: dict[tuple[int, int], Counter[str]] = {}
             family_best: dict[tuple[int, int], RankedPattern] = {}
             best: RankedPattern | None = None
@@ -546,6 +547,7 @@ def search_cycles(
                     )
                     if key not in seen:
                         break
+                    duplicate_attempts += 1
                 else:
                     continue
                 seen.add(key)
@@ -592,6 +594,8 @@ def search_cycles(
             levels.append({
                 "level": level,
                 "evaluated": level_counts.total(),
+                "duplicate_attempts": duplicate_attempts,
+                "exhausted_slots": cases_per_level - level_counts.total(),
                 **{status: level_counts[status] for status in statuses},
                 "best_candidate_id": best.identifier if best else None,
                 "families": [
