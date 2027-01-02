@@ -87,7 +87,10 @@ independent giant-word audit.
 ## Summarize a saved search
 
 Run `python summarize_search.py` from the project directory to read
-`search.json` and write `search.summary.json` alongside it. To summarize
+`search.json` and write `search.summary_{search-cycles}_{cases-per-level}_{depth}_{seed}.json`
+alongside it. The example above produces `search.summary_200000000000_24_3_0.json`.
+Repeating the same four settings with the same input name replaces that summary.
+Custom report names keep their original stem. To summarize
 another report, run `python summarize_search.py path/to/report.json`.
 
 The summary keeps the settings, totals, best margin and level statistics.
