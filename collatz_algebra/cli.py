@@ -64,6 +64,8 @@ def _parser() -> argparse.ArgumentParser:
                          help="proof JSON (default: impossible_families.json beside reports)")
     storage.add_argument("--no-family-store", action="store_true",
                          help="run without loading or learning family proofs")
+    parser.add_argument("--no-family-guidance", action="store_true",
+                        help="keep family checks and learning but use the original sampler")
     return parser
 
 
@@ -86,6 +88,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             checkpoint_dir=args.checkpoint_dir,
             timing=timing,
             family_store=store,
+            family_guidance=not args.no_family_guidance,
         )
         report["elapsed_seconds"] = perf_counter() - start
         report["exact_verification_seconds"] = timing.exact_seconds
@@ -138,6 +141,7 @@ def main(argv: Sequence[str] | None = None) -> int:
               f'{duplicates} duplicate attempt{"" if duplicates == 1 else "s"}, '
               f'{slots} exhausted slot{"" if slots == 1 else "s"}, '
               f'{level["proven_family_skips"]} family skips, '
+              f'{level["count_redraws"]} count redraws, '
               f'{level["improved_children"]} improved, '
               f'{level["exact_verifications"]} exact checks')
     return 0
