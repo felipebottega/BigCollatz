@@ -107,6 +107,20 @@ elite. A run can therefore evaluate fewer candidates than requested.
 A missed match only costs work. Other rotations or encodings may take
 different paths through the filters.
 
+With a nonempty store, the generator combines the seed with the number
+of loaded proofs so that a growing store changes the proposal sequence.
+Before building a word, it prefers step counts that cannot match any
+loaded certificate with modulus at most 97. This preference applies to
+fresh counts and count mutations. It still samples other counts and
+checks completed proposals against **all** loaded moduli.
+
+Each level reports `count_redraws`, the number of extra count pairs drawn
+during generation. These are sampling choices. Only a verified match on
+a complete proposal counts as a `proven_family_skips` entry. The limit
+remains four complete proposal attempts per slot.
+
+- `--no-family-guidance` keeps the original sampling sequence for the
+  same seed and initial store while retaining family checks and learning.
 - `--family-store PATH` selects a shared JSON file across output directories.
 - `--no-family-store` disables both reading and writing family proofs.
 - The same seed reproduces the same proposals given the same settings and

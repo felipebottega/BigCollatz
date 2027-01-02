@@ -340,6 +340,29 @@ Otherwise it samples coefficients $b,t$ subject to the odd-step ceiling
 and the gap allowance. At $M=200{,}000{,}000{,}000$, the certified minimum
 gap implies at least $3{,}543{,}773{,}083$ uphill runs.
 
+### Use loaded proofs to guide sampling
+
+Every certified family modulo $m$ requires $3^k=2^S\pmod m$.
+The converse fails because the translation and the suffix residues
+also matter. The sampler uses this necessary condition to choose
+counts before constructing the compressed word. The test uses powers
+reduced modulo $m-1$ in the exponents, justified by the two identities
+checked when the store was loaded.
+
+With guidance enabled and a nonempty snapshot, the pseudorandom stream
+is seeded with the string representation of the pair (user seed, number
+of distinct loaded proofs). The sampler keeps its first count pair with
+probability $1/8$ regardless of residues. Otherwise it prefers the first
+pair for which equality fails for every loaded modulus up to 97. It
+draws at most eight pairs, using the last one unconditionally if needed.
+Each mutation draws from the same parent. Rearrangements that preserve
+counts are unchanged.
+
+The cutoff and draw budget control sampling cost only. No count redraw
+certifies a rejection or consumes an additional proposal attempt. The
+full family test remains mandatory for every new proposal when the
+store is active, including proofs above the sampling cutoff.
+
 ### Build around a valley
 
 For a downhill run of length $w$ with division count $d$, let

@@ -5,13 +5,13 @@ import tempfile
 import unittest
 from itertools import product
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from collatz_algebra.cli import main
 from collatz_algebra.families import FamilyStore
 from collatz_algebra.family_proof import FamilyProof, normalized, suffix_period
 from collatz_algebra.grammar import Concat, Repeat, Step
-from collatz_algebra.search import AnchoredPattern, Run, search_cycles
+from collatz_algebra.search import AnchoredPattern, Run, _CountGuide, search_cycles
 from collatz_algebra.sieve import analyze
 
 
@@ -138,7 +138,24 @@ class FamilyTests(unittest.TestCase):
         first = run()
         self.assertGreater(first["family_proofs"]["learned"], 0)
         self.assertEqual(first["family_proofs"]["skipped"], 0)
-        second = run()
+        self.assertFalse(first["settings"]["family_guidance"])
+        path = base.parent / "impossible_families.json"
+        initial = path.read_bytes()
+        guided = run()
+        self.assertTrue(guided["settings"]["family_guidance"])
+        self.assertEqual(guided["family_proofs"]["loaded"], first["family_proofs"]["learned"])
+        summary = json.loads(next(base.parent.glob("search.summary_*.json")).read_text())
+        redraws = [level["count_redraws"] for level in guided["levels"]]
+        self.assertGreater(sum(redraws), 0)
+        self.assertEqual(redraws, [level["count_redraws"] for level in summary["levels"]])
+        path.write_bytes(initial)
+        self.assertEqual(run()["candidates"], guided["candidates"])
+
+        # Replay the same initial snapshot with checks but no guidance.
+        path.write_bytes(initial)
+        second = run("--no-family-guidance")
+        self.assertFalse(second["settings"]["family_guidance"])
+        self.assertTrue(all(level["count_redraws"] == 0 for level in second["levels"]))
         stats = second["family_proofs"]
         self.assertEqual(stats["loaded"], first["family_proofs"]["learned"])
         self.assertGreater(stats["skipped"], 0)
@@ -146,10 +163,68 @@ class FamilyTests(unittest.TestCase):
         self.assertEqual(stats["skipped"], sum(l["proven_family_skips"] for l in second["levels"]))
         summary = json.loads(next(base.parent.glob("search.summary_*.json")).read_text())
         self.assertEqual(summary["family_proofs"], stats)
-        path = base.parent / "impossible_families.json"
         saved = path.read_bytes()
         self.assertEqual(run("--no-family-store")["candidates"], first["candidates"])
         self.assertEqual(saved, path.read_bytes())
+
+    def test_count_preference_is_bounded_and_keeps_exploration(self):
+        # Both example words have (k,S)=(4,7), only one matches the proof.
+        store = self.learn(self.example, 47)
+        guide = _CountGuide((47,))
+        rng, window = Mock(), Mock()
+        rng.randrange.return_value = 1
+        window.sample.return_value = (4, 7)
+        self.assertEqual(guide.sample(rng, window), (4, 7))
+        self.assertEqual(window.sample.call_count, 8)
+        self.assertEqual(guide.redraws, 7)
+        self.assertFalse(store.excludes(blocks((2, 1), (1, 2), (3, 1))))
+        self.assertFalse(store.hits)
+
+        rng.randrange.return_value = 0
+        self.assertEqual(guide.sample(rng, window), (4, 7))
+        self.assertEqual(window.sample.call_count, 9)
+        self.assertEqual(guide.redraws, 7)
+
+    def test_guide_redraws_counts_before_construction_and_preserves_parent(self):
+        rng, window = Mock(), Mock()
+        rng.randrange.return_value = 1
+        guide = _CountGuide((47,))
+        multiple = 46 * 10**100
+        collision = (4 + multiple, 7 + multiple)
+        preferred = (4 + multiple, 8 + multiple)
+        window.sample.side_effect = [collision, preferred]
+        self.assertEqual(guide.sample(rng, window), preferred)
+        parent = (8, 14)
+        with patch("collatz_algebra.search._mutate_counts",
+                   side_effect=[collision, preferred]) as mutate:
+            self.assertEqual(guide.sample(rng, window, parent), preferred)
+            self.assertEqual(mutate.call_count, 2)
+            for call in mutate.call_args_list:
+                self.assertEqual(call.args, (rng, window, *parent))
+        self.assertEqual(guide.redraws, 2)
+
+    def test_guidance_uses_only_loaded_moduli(self):
+        rng, window = Mock(), Mock()
+        rng.randrange.return_value = 1
+        # 2^7 == 3^4 mod 47, but not mod 5.
+        window.sample.return_value = (4, 7)
+        self.assertEqual(_CountGuide((5,)).sample(rng, window), (4, 7))
+        self.assertEqual(window.sample.call_count, 1)
+        rng.reset_mock()
+        self.assertEqual(_CountGuide(()).sample(rng, window), (4, 7))
+        rng.randrange.assert_not_called()
+
+    def test_guidance_cutoff_does_not_limit_proof_checks(self):
+        store = self.learn(blocks((1, 1), (2, 1), (1, 1), (5, 1)), 431)
+        covered = AnchoredPattern((Run(1, 2, 1), Run(1, 5, 1)), 0, None)
+        with patch("collatz_algebra.search._sample_pattern", return_value=covered) as sample, \
+                patch("collatz_algebra.search._evaluate_pattern") as evaluate:
+            result = search_cycles(200_000_000_000, cases_per_level=1, depth=1,
+                                   prime_limit=5, family_store=store)
+            self.assertEqual(sample.call_args.args[-1].moduli, ())
+            evaluate.assert_not_called()
+        self.assertEqual(result["family_proofs"]["skipped"], 4)
+        self.assertEqual(result["levels"][0]["count_redraws"], 0)
 
     def test_skips_before_evaluation_and_refills_slot(self):
         store = self.learn(self.example, 47)

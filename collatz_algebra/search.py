@@ -281,12 +281,45 @@ def _many_runs(
     return AnchoredPattern(_fixed_parts(prefix + (filler,), incoming), len(prefix), valley, tuple(groups))
 
 
+@dataclass(slots=True)
+class _CountGuide:
+    """Prefer counts incompatible with the loaded small-modulus proofs."""
+
+    moduli: tuple[int, ...]
+    redraws: int = 0
+
+    def sample(
+        self, rng: Random, window: CountWindow, parent: tuple[int, int] | None = None,
+    ) -> tuple[int, int]:
+        def draw() -> tuple[int, int]:
+            if parent is None:
+                return window.sample(rng)
+            return _mutate_counts(rng, window, *parent)
+
+        pair = draw()
+        # Keep an unbiased branch even for counts shared with known families.
+        if not self.moduli or rng.randrange(8) == 0:
+            return pair
+        for _ in range(7):
+            k, divisions = pair
+            # Verified stores guarantee 2^(m-1) = 3^(m-1) = 1 mod m.
+            # Equality is necessary for a hit, never sufficient to reject.
+            if not any(pow(3, k % (m - 1), m) == pow(2, divisions % (m - 1), m)
+                       for m in self.moduli):
+                break
+            pair = draw()
+            self.redraws += 1
+        return pair
+
+
 def _sample_pattern(
-    rng: Random, window: CountWindow, independent: bool = False
+    rng: Random, window: CountWindow, independent: bool = False,
+    guide: _CountGuide | None = None,
 ) -> AnchoredPattern | None:
+    guide = guide or _CountGuide(())
     if independent:
         for _ in range(8):
-            k, divisions = window.sample(rng)
+            k, divisions = guide.sample(rng, window)
             low = _required_runs(k, divisions)
             high = min(k // 2, divisions - k)
             if low <= high:
@@ -299,7 +332,7 @@ def _sample_pattern(
         valley, prefix, incoming_exponent, incoming_length = anchor
         incoming = Run(1, incoming_exponent, incoming_length)
     for _ in range(8):
-        k, divisions = window.sample(rng)
+        k, divisions = guide.sample(rng, window)
         low, high = _run_range(k, divisions, prefix, incoming)
         if low <= high:
             break
@@ -346,8 +379,11 @@ def _mutate_counts(rng: Random, window: CountWindow, k: int, divisions: int) -> 
     return new_k, new_s
 
 
-def _vary_pattern(rng: Random, pattern: AnchoredPattern, window: CountWindow) -> AnchoredPattern:
+def _vary_pattern(
+    rng: Random, pattern: AnchoredPattern, window: CountWindow, guide: _CountGuide | None = None,
+) -> AnchoredPattern:
     """Vary the unanchored runs while preserving both sides of the anchor."""
+    guide = guide or _CountGuide(())
     if pattern.valley is None and not pattern.packed:
         if rng.randrange(3):
             runs = list(pattern.runs)
@@ -357,7 +393,7 @@ def _vary_pattern(rng: Random, pattern: AnchoredPattern, window: CountWindow) ->
             runs[left] = Run(first.uphill - moved, *second.descent[0], second.following)
             runs[right] = Run(second.uphill + moved, *first.descent[0], first.following)
             return AnchoredPattern(tuple(runs), 0, None)
-        k, divisions = window.sample(rng)
+        k, divisions = guide.sample(rng, window)
         low, high = _required_runs(k, divisions), min(k // 2, divisions - k)
         if low > high:
             return pattern
@@ -374,7 +410,7 @@ def _vary_pattern(rng: Random, pattern: AnchoredPattern, window: CountWindow) ->
         prefix = pattern.runs[:pattern.prefix_runs]
         incoming = pattern.runs[-1] if pattern.valley is not None else None
         if mutate:
-            new_k, new_s = _mutate_counts(rng, window, k, divisions)
+            new_k, new_s = guide.sample(rng, window, (k, divisions))
             low, high = _run_range(new_k, new_s, prefix, incoming)
             if low <= high:
                 target = pattern.run_count * new_k // k
@@ -395,7 +431,7 @@ def _vary_pattern(rng: Random, pattern: AnchoredPattern, window: CountWindow) ->
     runs[donor] = Run(first.uphill - moved, second.downhill_divisions, second.downhill, second.following)
     runs[recipient] = Run(second.uphill + moved, first.downhill_divisions, first.downhill, first.following)
     if rng.randrange(3) == 0 and not any(run.following for run in runs[pattern.prefix_runs:-1]):
-        k, divisions = window.sample(rng)
+        k, divisions = guide.sample(rng, window)
         if lower_log_gap(k, divisions) < run_gap_bound(len(runs)):
             prefix = runs[:pattern.prefix_runs]
             fixed_k, fixed_divisions = counts(_word(tuple(prefix + runs[-1:])))
@@ -602,6 +638,7 @@ def search_cycles(
     checkpoint_dir: Path | None = None,
     timing: SearchTiming | None = None,
     family_store: FamilyStore | None = None,
+    family_guidance: bool = True,
 ) -> dict[str, object]:
     """Evaluate random patterns and refine the best-scoring proposals."""
     for name, value in (
@@ -615,7 +652,16 @@ def search_cycles(
         raise ValueError("seed must be an integer")
     targeted_moduli(1, 2, prime_limit)  # Validate even when the ceiling precludes any proposal.
 
-    rng = Random(seed)
+    # Rotate the proposal stream as the snapshot grows, even when its
+    # small moduli stay unchanged. An empty store preserves the original seed.
+    if family_guidance and family_store is not None and family_store.known:
+        rng = Random(str((seed, len(family_store.known))))
+        moduli = tuple(m for m in family_store.index if m <= 97)
+        guided = True
+    else:
+        rng = Random(seed)
+        moduli = ()
+        guided = False
     candidates = []
     levels = []
     seen = set()
@@ -631,6 +677,7 @@ def search_cycles(
             parents = elite
             pool = parents.copy()
             level_counts: Counter[str] = Counter()
+            guide = _CountGuide(moduli)
             duplicate_attempts = family_skips = 0
             improved = modular = exact_checks = 0
             family_counts: dict[tuple[int, int], Counter[str]] = {}
@@ -641,8 +688,8 @@ def search_cycles(
                 parent = rng.choice(parents) if parents and slot % 3 != 0 else None
                 for _ in range(4):
                     sampled = (
-                        _vary_pattern(rng, parent.pattern, window)
-                        if parent else _sample_pattern(rng, window, independent_runs)
+                        _vary_pattern(rng, parent.pattern, window, guide)
+                        if parent else _sample_pattern(rng, window, independent_runs, guide)
                     )
                     if sampled is None:
                         continue
@@ -728,6 +775,7 @@ def search_cycles(
                 "evaluated": level_counts.total(),
                 "duplicate_attempts": duplicate_attempts,
                 "proven_family_skips": family_skips,
+                "count_redraws": guide.redraws,
                 "exhausted_slots": cases_per_level - level_counts.total(),
                 **{status: level_counts[status] for status in statuses},
                 "best_candidate_id": best.identifier if best else None,
@@ -764,6 +812,7 @@ def search_cycles(
             "prime_limit": prime_limit,
             "modulus_bits": modulus_bits,
             "independent_runs": independent_runs,
+            "family_guidance": guided,
         },
         "conclusion": conclusion,
         "preflight": {
