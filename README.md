@@ -84,14 +84,17 @@ Run the tests with `python -m unittest discover -v`. Install the optional
 GMP/MPFR dependency with `python -m pip install '.[large]'` to include the
 independent giant-word audit.
 
-## Summarize a saved search
+## Search reports
 
-Run `python summarize_search.py` from the project directory to read
-`search.json` and write `search.summary_{search-cycles}_{cases-per-level}_{depth}_{seed}.json`
-alongside it. The example above produces `search.summary_200000000000_24_3_0.json`.
-Repeating the same four settings with the same input name replaces that summary.
-Custom report names keep their original stem. To summarize
-another report, run `python summarize_search.py path/to/report.json`.
+Each completed search writes two JSON files and prints their paths.
+The default base name is `search.json`. Use `--output` to choose another
+directory or base name. The example above produces both files below.
+
+- `search_200000000000_24_3_0.json` contains the full report.
+- `search.summary_200000000000_24_3_0.json` contains the compact summary.
+
+The suffix records the odd-step ceiling, cases per level, depth and seed.
+Reusing the same base and four settings replaces both files.
 
 The summary keeps the settings, totals, best margin and level statistics.
 It counts distinct ratios of divisions to odd steps and lists the ten most
