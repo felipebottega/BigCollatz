@@ -53,10 +53,12 @@ if __name__ == "__main__":
     if len(sys.argv) > 2:
         sys.exit("Usage: python summarize_search.py [search.json]")
     source = Path(sys.argv[1] if len(sys.argv) == 2 else "search.json")
-    destination = source.with_suffix(".summary.json")
     try:
         with source.open(encoding="utf-8") as stream:
             result = summarize(json.load(stream))
+        fields = ("max_odd_steps", "cases_per_level", "depth", "seed")
+        suffix = "_".join(str(int(result["settings"][key])) for key in fields)
+        destination = source.with_name(f"{source.stem}.summary_{suffix}.json")
         destination.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     except (OSError, ValueError, KeyError, TypeError, ZeroDivisionError) as error:
         sys.exit(f"Could not summarize {source}: {error}")
