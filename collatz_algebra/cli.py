@@ -9,6 +9,7 @@ from pathlib import Path
 from time import perf_counter
 from typing import Sequence
 
+from .families import FamilyStore
 from .modular_closure import DEFAULT_MODULUS_BITS
 from .reports import report_path, summarize
 from .search import SearchTiming, DEFAULT_CASES_PER_LEVEL, DEFAULT_DEPTH, search_cycles
@@ -58,6 +59,11 @@ def _parser() -> argparse.ArgumentParser:
         "--output", type=Path, default=Path("search.json"),
         help="base filename for the full and compact JSON reports (default: search.json)",
     )
+    storage = parser.add_mutually_exclusive_group()
+    storage.add_argument("--family-store", type=Path,
+                         help="proof JSON (default: impossible_families.json beside reports)")
+    storage.add_argument("--no-family-store", action="store_true",
+                         help="run without loading or learning family proofs")
     return parser
 
 
@@ -65,6 +71,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
     try:
+        path = args.family_store or args.output.parent / "impossible_families.json"
+        store = None if args.no_family_store else FamilyStore(path)
         timing = SearchTiming()
         start = perf_counter()
         report = search_cycles(
@@ -77,16 +85,23 @@ def main(argv: Sequence[str] | None = None) -> int:
             modulus_bits=args.modulus_bits,
             checkpoint_dir=args.checkpoint_dir,
             timing=timing,
+            family_store=store,
         )
         report["elapsed_seconds"] = perf_counter() - start
         report["exact_verification_seconds"] = timing.exact_seconds
+        if store is not None:
+            for compact in (False, True):
+                destination = report_path(args.output, report["settings"], summary=compact)
+                if destination.resolve() == path.resolve():
+                    parser.error("The family store must be separate from both reports")
+            store.save()
     except ValueError as error:
         parser.error(str(error))
     except KeyboardInterrupt:
         print("Search interrupted before a complete report was produced.", file=sys.stderr)
         return 130
     except OSError as error:
-        print(f"Could not access modular checkpoint: {error}", file=sys.stderr)
+        print(f"Could not access family store or checkpoint: {error}", file=sys.stderr)
         return 1
     except (MemoryError, OverflowError):
         print(
@@ -109,6 +124,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     print("Conclusion:", report["conclusion"])
     print("Totals:", report["totals"])
 
+    proofs = report["family_proofs"]
+    if proofs is not None:
+        print(f'Family proofs: {proofs["loaded"]} loaded, {proofs["learned"]} learned, '
+              f'{proofs["skipped"]} proposals skipped')
+
     for level in report["levels"]:
         duplicates = level["duplicate_attempts"]
         slots = level["exhausted_slots"]
@@ -117,6 +137,7 @@ def main(argv: Sequence[str] | None = None) -> int:
               f'{level["confirmed"]} confirmed, '
               f'{duplicates} duplicate attempt{"" if duplicates == 1 else "s"}, '
               f'{slots} exhausted slot{"" if slots == 1 else "s"}, '
+              f'{level["proven_family_skips"]} family skips, '
               f'{level["improved_children"]} improved, '
               f'{level["exact_verifications"]} exact checks')
     return 0

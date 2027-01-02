@@ -17,6 +17,7 @@ from .bounds import (
     MINIMUM_CYCLE_MEMBER as _MINIMUM_CYCLE_MEMBER,
 )
 from .definitive import verify_exact
+from .families import FamilyStore
 from .grammar import Concat, Repeat, Step, Word, counts
 from .modular import evaluate_affine
 from .modular_closure import DEFAULT_MODULUS_BITS
@@ -600,6 +601,7 @@ def search_cycles(
     modulus_bits: int = DEFAULT_MODULUS_BITS,
     checkpoint_dir: Path | None = None,
     timing: SearchTiming | None = None,
+    family_store: FamilyStore | None = None,
 ) -> dict[str, object]:
     """Evaluate random patterns and refine the best-scoring proposals."""
     for name, value in (
@@ -629,12 +631,12 @@ def search_cycles(
             parents = elite
             pool = parents.copy()
             level_counts: Counter[str] = Counter()
-            duplicate_attempts = 0
+            duplicate_attempts = family_skips = 0
             improved = modular = exact_checks = 0
             family_counts: dict[tuple[int, int], Counter[str]] = {}
             family_best: dict[tuple[int, int], RankedPattern] = {}
             best: RankedPattern | None = None
-            # Each slot has a bounded number of retries for duplicate rotations.
+            # Bound retries even if every proposal belongs to a proven family.
             for slot in range(cases_per_level):
                 parent = rng.choice(parents) if parents and slot % 3 != 0 else None
                 for _ in range(4):
@@ -648,9 +650,15 @@ def search_cycles(
                         (sampled.runs, sampled.packed, sampled.prefix_runs) if sampled.packed
                         else _canonical_pattern(sampled.runs)
                     )
-                    if key not in seen:
-                        break
-                    duplicate_attempts += 1
+                    if key in seen:
+                        duplicate_attempts += 1
+                        continue
+                    if family_store is not None:
+                        proposal = _pattern_word(sampled.runs, sampled.packed, sampled.prefix_runs)
+                        if family_store.excludes(proposal):
+                            family_skips += 1
+                            continue
+                    break
                 else:
                     continue
                 seen.add(key)
@@ -659,6 +667,8 @@ def search_cycles(
                     pattern, prime_limit, sampled.packed, sampled.prefix_runs,
                     modulus_bits=modulus_bits, checkpoint_dir=checkpoint_dir, timing=timing,
                 )
+                if family_store is not None:
+                    family_store.learn(proposal, analysis)
                 counts = analysis["counts"]
                 slope = Fraction(int(counts["total_divisions"]), int(counts["odd_steps"]))
                 score = _margin(slope)
@@ -717,6 +727,7 @@ def search_cycles(
                 "bound_rejections": level_counts.total() - modular - exact_checks,
                 "evaluated": level_counts.total(),
                 "duplicate_attempts": duplicate_attempts,
+                "proven_family_skips": family_skips,
                 "exhausted_slots": cases_per_level - level_counts.total(),
                 **{status: level_counts[status] for status in statuses},
                 "best_candidate_id": best.identifier if best else None,
@@ -742,6 +753,8 @@ def search_cycles(
     return {
         "schema": "collatz-monte-carlo-search-v5",
         "coverage_is_exhaustive": False,
+        "family_proofs": family_store.stats() if family_store is not None else None,
+        "family_matches": family_store.matches() if family_store is not None else [],
         "settings": {
             "max_odd_steps": str(max_odd_steps),
             "minimum_period": str(MINIMUM_NONTRIVIAL_PERIOD),
