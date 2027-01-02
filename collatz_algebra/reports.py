@@ -1,21 +1,16 @@
-"""Write a compact summary of a completed BigCollatz search."""
+"""Build full and compact search reports with matching filenames."""
 
-import json
-import re
-import sys
 from collections import Counter
 from fractions import Fraction
 from pathlib import Path
 
-from collatz_algebra.report_paths import report_path
 
-
-def latest_search():
-    reports = (path for path in Path.cwd().glob("search*.json")
-               if re.fullmatch(r"search(?:_\d+_\d+_\d+_-?\d+)?\.json", path.name)
-               and path.is_file())
-    return max(reports, key=lambda path: (path.stat().st_mtime_ns, path.name),
-               default=Path("search.json"))
+def report_path(source: Path, settings: dict, *, summary: bool = False) -> Path:
+    fields = ("max_odd_steps", "cases_per_level", "depth", "seed")
+    suffix = "_" + "_".join(str(int(settings[key])) for key in fields)
+    stem = source.stem.removesuffix(suffix)
+    marker = ".summary" if summary else ""
+    return source.with_name(f"{stem}{marker}{suffix}.json")
 
 
 def summarize(report):
@@ -58,17 +53,3 @@ def summarize(report):
         "best": best,
         "levels": levels,
     }
-
-
-if __name__ == "__main__":
-    if len(sys.argv) > 2:
-        sys.exit("Usage: python summarize_search.py [search.json]")
-    try:
-        source = Path(sys.argv[1]) if len(sys.argv) == 2 else latest_search()
-        with source.open(encoding="utf-8") as stream:
-            result = summarize(json.load(stream))
-        destination = report_path(source, result["settings"], summary=True)
-        destination.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-    except (OSError, ValueError, KeyError, TypeError, ZeroDivisionError) as error:
-        sys.exit(f"Could not summarize report: {error}")
-    print(destination)

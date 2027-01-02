@@ -217,6 +217,17 @@ class MonteCarloSearchTests(unittest.TestCase):
         self.assertEqual(level["duplicate_attempts"], 4)
         self.assertEqual(level["exhausted_slots"], 1)
 
+    def test_default_reports_for_empty_search(self):
+        from contextlib import chdir
+
+        with tempfile.TemporaryDirectory() as directory, chdir(directory):
+            self.assertEqual(main(["--search-cycles", "10", "--seed", "-2"]), 0)
+            self.assertTrue(Path("search_10_24_3_-2.json").is_file())
+            compact = Path("search.summary_10_24_3_-2.json")
+            summary = json.loads(compact.read_text(encoding="utf-8"))
+            self.assertEqual(summary["evaluated"], 0)
+            self.assertIsNone(summary["best"])
+
     def test_cli_evaluates_and_refines_multiple_families(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "report.json"
@@ -226,6 +237,11 @@ class MonteCarloSearchTests(unittest.TestCase):
             ]), 0)
             output = output.with_name("report_5000000000000000000_6_3_0.json")
             report = json.loads(output.read_text(encoding="utf-8"))
+            compact = output.with_name("report.summary_5000000000000000000_6_3_0.json")
+            summary = json.loads(compact.read_text(encoding="utf-8"))
+            self.assertEqual(summary["totals"], report["totals"])
+            self.assertEqual(summary["evaluated"], len(report["candidates"]))
+            self.assertNotIn("candidates", summary)
         self.assertEqual(report["schema"], "collatz-monte-carlo-search-v5")
         self.assertEqual([level["evaluated"] for level in report["levels"]], [6, 6, 6])
         self.assertEqual(sum(report["totals"].values()), 18)
