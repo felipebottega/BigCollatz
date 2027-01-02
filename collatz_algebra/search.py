@@ -9,6 +9,7 @@ from fractions import Fraction
 from itertools import groupby
 from pathlib import Path
 from random import Random
+from time import perf_counter
 from typing import Iterator
 
 from .bounds import (
@@ -526,9 +527,15 @@ def _verification_rotation(pattern: Pattern, packed: tuple[RunGroup, ...], prefi
     return Concat(tuple(blocks[cut:] + blocks[:cut])), offset
 
 
+@dataclass
+class SearchTiming:
+    exact_seconds: float = 0.0
+
+
 def _evaluate_pattern(
     pattern: Pattern, prime_limit: int, packed: tuple[RunGroup, ...] = (), prefix_runs: int = 0,
     *, modulus_bits: int = DEFAULT_MODULUS_BITS, checkpoint_dir: Path | None = None,
+    timing: SearchTiming | None = None,
 ) -> tuple[str, dict[str, object]]:
     word = _pattern_word(pattern, packed, prefix_runs)
     run_count = len(pattern) + sum(len(group.runs) * group.copies for group in packed)
@@ -556,7 +563,11 @@ def _evaluate_pattern(
     offset = 0
     if packed:
         word, offset = _verification_rotation(pattern, packed, prefix_runs, k, divisions)
+    if timing is not None:
+        start = perf_counter()
     exact = verify_exact(word, modulus_bits=modulus_bits, checkpoint_dir=checkpoint_dir)
+    if timing is not None:
+        timing.exact_seconds += perf_counter() - start
     exact["rotation_odd_steps"] = str(offset)
     report["exact_verification"] = exact
     report["rejected"] = not exact["is_cycle"]
@@ -588,6 +599,7 @@ def search_cycles(
     independent_runs: bool = False,
     modulus_bits: int = DEFAULT_MODULUS_BITS,
     checkpoint_dir: Path | None = None,
+    timing: SearchTiming | None = None,
 ) -> dict[str, object]:
     """Evaluate random patterns and refine the best-scoring proposals."""
     for name, value in (
@@ -645,7 +657,7 @@ def search_cycles(
                 pattern = sampled.runs
                 status, analysis = _evaluate_pattern(
                     pattern, prime_limit, sampled.packed, sampled.prefix_runs,
-                    modulus_bits=modulus_bits, checkpoint_dir=checkpoint_dir,
+                    modulus_bits=modulus_bits, checkpoint_dir=checkpoint_dir, timing=timing,
                 )
                 counts = analysis["counts"]
                 slope = Fraction(int(counts["total_divisions"]), int(counts["odd_steps"]))
