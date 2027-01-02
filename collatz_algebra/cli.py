@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Sequence
 
 from .modular_closure import DEFAULT_MODULUS_BITS
+from .report_paths import report_path
 from .search import DEFAULT_CASES_PER_LEVEL, DEFAULT_DEPTH, search_cycles
 from .sieve import DEFAULT_PRIME_LIMIT
 
@@ -52,7 +53,7 @@ def _parser() -> argparse.ArgumentParser:
         "--checkpoint-dir", type=Path,
         help="save modular proof progress and resume it when rerunning the same search",
     )
-    parser.add_argument("--output", type=Path, help="write JSON report to this file")
+    parser.add_argument("--output", type=Path, help="base filename for the JSON report with search parameters appended")
     return parser
 
 
@@ -86,7 +87,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     rendered = json.dumps(report, indent=2, sort_keys=True) + "\n"
     if args.output:
-        args.output.write_text(rendered, encoding="utf-8")
+        destination = report_path(args.output, report["settings"])
+        destination.write_text(rendered, encoding="utf-8")
+        print("Report:", destination)
         
     print("Conclusion:", report["conclusion"])
     print("Totals:", report["totals"])

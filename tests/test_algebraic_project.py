@@ -224,6 +224,7 @@ class MonteCarloSearchTests(unittest.TestCase):
                 "--search-cycles", "5000000000000000000", "--cases-per-level", "6",
                 "--depth", "3", "--seed", "0", "--prime-limit", "5", "--output", str(output),
             ]), 0)
+            output = output.with_name("report_5000000000000000000_6_3_0.json")
             report = json.loads(output.read_text(encoding="utf-8"))
         self.assertEqual(report["schema"], "collatz-monte-carlo-search-v5")
         self.assertEqual([level["evaluated"] for level in report["levels"]], [6, 6, 6])

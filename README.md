@@ -86,12 +86,16 @@ independent giant-word audit.
 
 ## Summarize a saved search
 
-Run `python summarize_search.py` from the project directory to read
-`search.json` and write `search.summary_{search-cycles}_{cases-per-level}_{depth}_{seed}.json`
-alongside it. The example above produces `search.summary_200000000000_24_3_0.json`.
-Repeating the same four settings with the same input name replaces that summary.
-Custom report names keep their original stem. To summarize
-another report, run `python summarize_search.py path/to/report.json`.
+The search treats `--output search.json` as a base name. It appends
+the odd-step ceiling, cases per level, depth and seed. The example above
+writes `search_200000000000_24_3_0.json`. Reusing the same base and four
+settings replaces that report.
+
+Run `python summarize_search.py` to summarize the most recently modified
+`search_<ceiling>_<cases>_<depth>_<seed>.json` or legacy `search.json`
+in the current directory. The example produces
+`search.summary_200000000000_24_3_0.json`. For a custom base or a specific
+run, pass the full report path to the script.
 
 The summary keeps the settings, totals, best margin and level statistics.
 It counts distinct ratios of divisions to odd steps and lists the ten most
