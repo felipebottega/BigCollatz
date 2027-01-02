@@ -58,6 +58,7 @@ def summarize(report):
         raise ValueError("Unexpected candidates after the last level")
     return {
         "settings": report["settings"],
+        "family_proofs": report.get("family_proofs"),
         "totals": report["totals"],
         "conclusion": report["conclusion"],
         "evaluated": len(report["candidates"]),

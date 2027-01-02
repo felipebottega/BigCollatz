@@ -213,7 +213,7 @@ A base prime itself is the smallest possible modulus.
 
 With `--checkpoint-dir`, the verifier atomically saves local proof
 state every 128 zero checks and at a decision. Rerunning the same search
-regenerates its candidates and resumes each saved modular proof. Treat
+with the same initial family proofs regenerates its candidates and resumes each saved modular proof. Treat
 this directory as trusted local execution state. To revalidate a proof
 from scratch, rerun with no checkpoint directory. The modulus schedule
 is deterministic for a given word, residue bound, and modulus size.
@@ -231,6 +231,67 @@ $$
 A failed check rules out the word. Passing leaves full divisibility and the
 step-by-step counts open. The gap $S\ln 2-k\ln 3$ is a finite-precision
 diagnostic.
+
+### Periodic family certificates
+
+Write the sampled word as $U d^n$ where $d^n$ is the last stored block
+of $n$ odd steps with $d$ divisions each. The prefix $U$ may itself
+contain giant repeats. For an odd modulus $m$ we can divide by powers
+of two modulo $m$. Represent the prefix by its affine map $ax+b$.
+
+A record in `collatz-affine-suffix-v1` contains the modulus,
+`prefix_multiplier` $a$, `prefix_additive` $b$, `division_residue`
+$r=d\bmod(m-1)$ and `repeat_residue` $s=n\bmod P$. Both original
+parameters are positive, even when their residues are zero. Membership
+requires the same prefix map and both residues. The prefix length and
+internal arrangement can vary freely subject to that map.
+
+Discovery uses a prime $m\ge5$ from a failed closure congruence.
+Verification checks $2^{m-1}=3^{m-1}=1\pmod m$ explicitly. In particular
+$d$ can be reduced to $r$. Write $T(x)=2^{-r}(3x+1)=hx+j$ modulo $m$.
+If $h=1$, then $T^n(x)=x+nj$ and we take $P=m$. Otherwise take $P=m-1$.
+For primes the latter follows from Fermat's little theorem and the
+geometric sum. The checker verifies $T^P=(1,0)$ directly in both cases,
+so a stored modulus never needs to be trusted as prime.
+
+For $T^s(x)=cx+e$, the two required identities are
+
+$$
+ca\equiv1\pmod m,\qquad cb+e\not\equiv0\pmod m.
+$$
+
+The full map then sends every residue $x$ to $x+(cb+e)$, so it has no
+fixed point. An integer cycle would give such a fixed point. This proves
+exclusion for the entire class, including every positive lift of $n$ by
+multiples of $P$. No assumption about the probability of closure enters
+the proof.
+
+For example, $U=(1,2,1)$ induces $34x+22$ modulo 47. The final step
+$d=3$ induces $18x+6$. Taking $n=1$ gives $x+26$ modulo 47. The
+corresponding record is
+
+```json
+{
+  "modulus": 47,
+  "division_residue": 3,
+  "repeat_residue": 1,
+  "prefix_multiplier": 34,
+  "prefix_additive": 22
+}
+```
+
+The individual steps with exponents 1, 2 and 3 have multipliers different
+from 1 modulo 47, so adding 46 copies of any of these blocks preserves
+its action. This proves the example for four independently varying lengths.
+
+The generator uses the unnormalized affine triples from the modular
+evaluator. The checker in `family_proof.py` independently computes
+normalized maps using geometric sums. To compute $(h^n-1)/(h-1)$ modulo
+$m$ for $h>1$, it reduces $h^n$ modulo $m(h-1)$ before exact division.
+This avoids assuming $h-1$ is invertible. On a match the search also
+checks the raw coefficients of the unsplit word for $D=0$ and $A\ne0$
+modulo $m$. The normalized translation must agree exactly with the
+certificate before the search skips evaluation.
 
 ## Monte Carlo search
 

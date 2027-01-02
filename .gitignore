@@ -4,3 +4,5 @@ __pycache__/
 .pytest_cache/
 build/
 dist/
+impossible_families.json
+impossible_families.json.lock

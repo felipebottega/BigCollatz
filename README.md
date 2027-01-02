@@ -50,7 +50,7 @@ python -m collatz_algebra.cli --search-cycles 200000000000 \
 - `--search-cycles` sets the maximum number of odd steps per pattern.
 - `--cases-per-level` sets the maximum number of distinct patterns per level.
 - `--depth` sets the number of levels.
-- `--seed` lets you reproduce a search or try a different sample.
+- `--seed` controls sampling for a given initial proof set.
 - `--checkpoint-dir` saves progress on modular proofs. Rerun the same
   command with the same settings to resume those checks.
 
@@ -62,7 +62,7 @@ can vary even within one downhill stretch. That can take much more memory.
 
 Each level counts repeated proposals in `duplicate_attempts`,
 even when a retry succeeds. `exhausted_slots` counts positions where none
-of four attempts produced a new pattern.
+of four attempts produced a new pattern outside the loaded exclusions.
 
 In the terminal, `improved` counts children with a smaller positive margin
 than their parent. `exact checks` counts calls to the final verifier.
@@ -83,6 +83,44 @@ current candidate undecided.
 Run the tests with `python -m unittest discover -v`. Install the optional
 GMP/MPFR dependency with `python -m pip install '.[large]'` to include the
 independent giant-word audit.
+
+## Certified families
+
+The CLI saves proven exclusions in `impossible_families.json` beside the
+reports. Each completed search can add one proof per candidate rejected
+by a modular check. A proof covers infinitely many words. The search
+continues to sample candidates and verify closure as usual outside those
+classes. It never excludes a whole ratio, run count, or statistical group
+based on one failed candidate.
+
+A family specifies the modular action of a prefix and the residues of the
+division count and length of the final repeated step. For example, one
+proof modulo 47 excludes every word `1^u 2^w 1^v 3^z` where all four
+positive lengths are 1 modulo 46. The [proof and example](ALGEBRAIC_PROJECT.md#periodic-family-certificates)
+explain what a record guarantees.
+
+At startup every record is checked again. Before evaluating a proposal,
+the search tests membership in the loaded families and cross-checks any
+match against the original word. A match consumes a proposal attempt,
+leaving the remaining attempts for another pattern. It cannot enter the
+elite. A run can therefore evaluate fewer candidates than requested.
+A missed match only costs work. Other rotations or encodings may take
+different paths through the filters.
+
+- `--family-store PATH` selects a shared JSON file across output directories.
+- `--no-family-store` disables both reading and writing family proofs.
+- The same seed reproduces the same proposals given the same settings and
+  initial proof set. Preserve a copy of that set for replay or checkpoint
+  resumption. Existing proofs apply even if the prime limit later decreases.
+- Both reports show `family_proofs` counts and `proven_family_skips` by level.
+  The full report includes matched certificates and hit counts in
+  `family_matches`. Skips are separate from evaluated and rejected counts.
+
+New proofs take effect on the next run. The CLI merges and atomically
+replaces the file at completion. A malformed or unverified record stops
+the run and leaves the file untouched. A temporary `.lock` file serializes
+writers. If a crash leaves it behind, check that no writer is active before
+removing the lock. Search timing excludes loading and saving the store.
 
 ## Search reports
 
