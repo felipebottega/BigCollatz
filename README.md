@@ -100,3 +100,16 @@ The summary keeps the settings, totals, best margin and level statistics.
 It counts distinct ratios of divisions to odd steps and lists the ten most
 frequent ratios that reached exact verification. Keep the original report
 for individual candidates and certificates.
+
+### Comparing runs
+
+- `exact_ratio_frequencies` counts every reduced S/K ratio reaching final
+  verification. Intersect the keys from two summaries to measure overlap.
+- `exact_pattern_hashes` lists one SHA-256 digest per final check in candidate
+  order. It covers the stored runs, packed groups and insertion point.
+  Different rotations or encodings of the same cycle can have different hashes.
+- `parent_exact_verifications` counts final checks by direct parent ID within
+  this run. Fresh proposals use the key `independent`.
+- `elapsed_seconds` measures wall time spent searching, excluding summary
+  generation and file output. `exact_verification_seconds` measures the
+  portion spent inside `verify_exact`. Both reports include these timings.

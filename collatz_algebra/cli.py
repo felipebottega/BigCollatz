@@ -6,11 +6,12 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from time import perf_counter
 from typing import Sequence
 
 from .modular_closure import DEFAULT_MODULUS_BITS
 from .reports import report_path, summarize
-from .search import DEFAULT_CASES_PER_LEVEL, DEFAULT_DEPTH, search_cycles
+from .search import SearchTiming, DEFAULT_CASES_PER_LEVEL, DEFAULT_DEPTH, search_cycles
 from .sieve import DEFAULT_PRIME_LIMIT
 
 
@@ -64,6 +65,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
     try:
+        timing = SearchTiming()
+        start = perf_counter()
         report = search_cycles(
             args.search_cycles,
             cases_per_level=args.cases_per_level,
@@ -73,7 +76,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             independent_runs=args.independent_runs,
             modulus_bits=args.modulus_bits,
             checkpoint_dir=args.checkpoint_dir,
+            timing=timing,
         )
+        report["elapsed_seconds"] = perf_counter() - start
+        report["exact_verification_seconds"] = timing.exact_seconds
     except ValueError as error:
         parser.error(str(error))
     except KeyboardInterrupt:
